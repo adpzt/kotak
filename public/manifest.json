@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Kotak — boîte à outils DA",
   "short_name": "Kotak",
-  "description": "Boîte à outils DA : conversion tous formats, déclinaisons pub/réseaux, pipette couleur, récupération d'images, captures et téléchargement de médias. 100 % local.",
+  "description": "Boîte à outils DA : conversion tous formats, déclinaisons pub/réseaux, pipette couleur, détection des typos d'un site, récupération d'images, captures et téléchargement de médias. 100 % local.",
   "version": "0.3.0",
   "minimum_chrome_version": "116",
   "icons": {

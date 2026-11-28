@@ -10,6 +10,7 @@ import { mountPresets } from './components/presets';
 import { mountNav } from './nav';
 import { mountColors } from './modules/colors';
 import { mountGrab } from './modules/grab';
+import { mountFonts } from './modules/fonts';
 import { mountMedia } from './modules/media';
 import { mountVideos } from './components/videos';
 
@@ -26,6 +27,7 @@ async function boot() {
   mountFooter($('footer'));
   await mountPresets($('presets'), $('preset-form'));
   await mountColors($('mod-colors'));
+  mountFonts($('mod-fonts'));
   mountGrab($('mod-grab'), $('grab-footer'));
   await mountMedia($('mod-media'));
   mountNav($('tabs'));

@@ -197,7 +197,7 @@ kbd {
 
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 2px;
   padding: 3px;
   border-radius: 11px;
@@ -1901,4 +1901,224 @@ body:not([data-module='grab']) #grab-footer {
 }
 .videos-card .note {
   margin: 10px 0 0;
+}
+
+/* ---------- Module Typo ---------- */
+.pick-btn.typo-inspect.is-on {
+  background: var(--primary-bg);
+  color: var(--primary-ink);
+  box-shadow: 0 0 0 1.5px var(--accent-text), 0 8px 26px rgb(178 60 255 / 0.25);
+}
+.pick-btn.typo-inspect.is-on .pick-btn__icon {
+  background: var(--spectrum);
+  color: #fff;
+}
+.typo-summary {
+  gap: 8px;
+  padding: 0 2px;
+}
+.typo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.typo-card {
+  padding: 0;
+  overflow: hidden;
+}
+.typo-card.is-icons {
+  opacity: 0.7;
+}
+.typo-card__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  cursor: pointer;
+  border-radius: var(--radius);
+}
+.typo-card__head:hover {
+  background: var(--surface-2);
+}
+.typo-card.is-open .typo-card__head {
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+.typo-card__aa {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 27px;
+  line-height: 1;
+}
+.typo-card__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.typo-card__name {
+  font-size: 19px;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.typo-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+}
+.typo-card__variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.typo-card__chev {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.typo-card.is-open .typo-card__chev {
+  transform: rotate(90deg);
+}
+.typo-badge {
+  padding: 1px 7px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 650;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.typo-badge--web {
+  color: var(--accent-text);
+  border-color: color-mix(in srgb, var(--accent-text) 35%, var(--border));
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+}
+.typo-badge--free {
+  color: var(--good);
+  background: var(--good-bg);
+  border-color: transparent;
+}
+.typo-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 14px 14px;
+  border-top: 1px solid var(--border);
+}
+.typo-test {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+.typo-test__text {
+  min-height: 1.3em;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+  outline: none;
+  transition: border-color 0.12s;
+}
+.typo-test__text:focus {
+  border-color: var(--accent-text);
+  background: var(--surface);
+}
+.typo-test__text:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+}
+.typo-test__row {
+  gap: 10px;
+}
+.typo-test__row .range {
+  flex: 1;
+}
+.typo-test__size {
+  min-width: 48px;
+  text-align: right;
+  color: var(--muted);
+}
+.typo-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.typo-styles {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.typo-styles__title {
+  margin-bottom: 2px;
+}
+.typo-style {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 6px 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.typo-style.is-flash {
+  border-color: var(--accent-text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+.typo-style__sample {
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.typo-style__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.typo-style__tag {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  background: var(--surface-2);
+  color: var(--accent-text);
+}
+.typo-style__specs {
+  min-width: 0;
+}
+.typo-style__sw {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+}
+.typo-more {
+  align-self: flex-start;
+}
+.is-loading {
+  opacity: 0.55;
 }

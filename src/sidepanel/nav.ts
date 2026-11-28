@@ -1,10 +1,11 @@
 import { h, icon, type IconName } from './dom';
 
-export type ModuleId = 'convert' | 'colors' | 'grab' | 'media';
+export type ModuleId = 'convert' | 'colors' | 'fonts' | 'grab' | 'media';
 
 const MODULES: { id: ModuleId; label: string; icon: IconName }[] = [
   { id: 'convert', label: 'Convertir', icon: 'convert' },
   { id: 'colors', label: 'Couleurs', icon: 'pipette' },
+  { id: 'fonts', label: 'Typo', icon: 'type' },
   { id: 'grab', label: 'Scrap', icon: 'grab' },
   { id: 'media', label: 'Lien', icon: 'link' },
 ];
