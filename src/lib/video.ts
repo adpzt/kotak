@@ -33,7 +33,7 @@ export function estimateDownload(info: ProbeInfo, opts: Omit<DownloadOptions, 'u
   const ratio = clipSeconds && dur ? Math.min(1, clipSeconds / dur) : 1;
   const span = clipSeconds ?? dur;
   if (opts.mode === 'image') return null;
-  if (opts.mode === 'audio') {
+  if (opts.mode === 'audio' || opts.mode === 'music') {
     if (!span) return null;
     const pcm = 48_000 * 2 * (opts.depth / 8);
     const bps: Record<DownloadOptions['audio'], number> = {

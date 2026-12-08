@@ -1,5 +1,6 @@
 // Module Médias : colle un lien (YouTube, TikTok, X, Instagram, Vimeo…) et télécharge
 // en vidéo (jusqu'à 4K/8K), audio (MP3, WAV…) ou image, via le moteur local yt-dlp + ffmpeg.
+// Mode Musique : audio + BPM et tonalité (annoncés par l'auteur et mesurés), envoyés au module Musique.
 import { h, icon } from '../dom';
 import { toast } from '../components/toast';
 import { store } from '../store';
@@ -7,8 +8,16 @@ import { currentModule, onModuleChange, showModule } from '../nav';
 import { engine, engineError, engineStatus, type DownloadOptions, type EngineStatus, type JobEvent, type ProbeInfo } from '../../lib/engine';
 import { formatBytes } from '../../lib/files';
 import { estimateDownload, formatMB } from '../../lib/video';
+import { camelot, formatBpm, keyShort, parseAnnounced } from '../../lib/music';
+import { analyzeDownload, retained, setTrackFile, showTrack, type Track } from './music';
 
-type Opts = Omit<DownloadOptions, 'url'> & { compressOn: boolean };
+type Opts = Omit<DownloadOptions, 'url'> & { compressOn: boolean; musicTag: boolean };
+
+let musicModeHook: () => void = () => undefined;
+/** Ouvre le module Lien directement en mode Musique (depuis le module Musique). */
+export function useMusicMode() {
+  musicModeHook();
+}
 
 const KEY = 'kotak.media';
 const WINDOWS = /win/i.test((navigator as Navigator & { userAgentData?: { platform: string } }).userAgentData?.platform ?? navigator.platform);
@@ -25,6 +34,7 @@ const DEFAULTS: Opts = {
   cookies: '',
   compress: 30,
   compressOn: false,
+  musicTag: true,
 };
 
 const QUALITIES: [number, string][] = [
@@ -63,6 +73,8 @@ interface Job {
   event: JobEvent;
   file?: string;
   size?: number;
+  /** Mode Musique : résultat de l'analyse (ou son erreur). */
+  track?: Track;
   el?: HTMLElement;
 }
 
@@ -184,7 +196,12 @@ export async function mountMedia(root: HTMLElement) {
   };
   const field = (label: string, ...children: Node[]) => h('div', { class: 'field' }, h('div', { class: 'field__label' }, h('span', {}, label)), ...children);
 
-  const modeSeg = seg<Opts['mode']>([['video', 'Vidéo'], ['audio', 'Audio'], ['image', 'Miniature']], () => opts.mode, (v) => (opts.mode = v));
+  const modeSeg = seg<Opts['mode']>([['video', 'Vidéo'], ['audio', 'Audio'], ['music', 'Musique'], ['image', 'Miniature']], () => opts.mode, (v) => (opts.mode = v));
+  musicModeHook = () => {
+    opts.mode = 'music';
+    save();
+    renderOptions();
+  };
   const qualitySel = select<number>(QUALITIES, () => opts.quality, (v) => (opts.quality = v), 'Qualité');
   const containerSeg = seg<Opts['container']>([['mp4', 'MP4'], ['mov', 'MOV'], ['mkv', 'MKV'], ['webm', 'WebM']], () => opts.container, (v) => (opts.container = v));
   const codecSel = select<Opts['codec']>(CODECS, () => opts.codec, (v) => (opts.codec = v), 'Codec');
@@ -280,6 +297,17 @@ export async function mountMedia(root: HTMLElement) {
 
   const videoBlock = h('div', { class: 'stack' }, field('Qualité', qualitySel.el), field('Format', containerSeg.el), field('Codec', codecSel.el, codecNote), compressBlock);
   const audioBlock = h('div', { class: 'stack' }, field('Format audio', audioSeg.el), h('div', { class: 'mp3-only' }, field('Débit', bitrateSel.el)), h('div', { class: 'pcm-only' }, field('Profondeur', depthSeg.el)));
+  const musicTagInput = h('input', { type: 'checkbox' });
+  musicTagInput.addEventListener('change', () => {
+    opts.musicTag = musicTagInput.checked;
+    save();
+  });
+  const musicBlock = h(
+    'div',
+    { class: 'stack' },
+    h('p', { class: 'field__hint' }, "Télécharge le son puis trouve le BPM et la tonalité : lus dans le titre et la description quand le beatmaker les donne, et mesurés sur le son. Résultats dans l'onglet Musique."),
+    h('label', { class: 'check' }, musicTagInput, h('span', { class: 'check__box' }, icon('check', 12)), h('span', {}, 'Ajouter BPM et tonalité au nom du fichier')),
+  );
   const optionsCard = h(
     'section',
     { class: 'card settings' },
@@ -287,6 +315,7 @@ export async function mountMedia(root: HTMLElement) {
     modeSeg.el,
     videoBlock,
     audioBlock,
+    musicBlock,
     clipBlock,
     estimateLine,
     h('details', { class: 'advanced' },
@@ -353,7 +382,10 @@ export async function mountMedia(root: HTMLElement) {
     const clip = clipLabel();
     cookiesSel.el.value = opts.cookies;
     videoBlock.hidden = opts.mode !== 'video';
-    audioBlock.hidden = opts.mode !== 'audio';
+    audioBlock.hidden = opts.mode !== 'audio' && opts.mode !== 'music';
+    musicBlock.hidden = opts.mode !== 'music';
+    musicTagInput.checked = opts.musicTag;
+    if (opts.mode !== renderedMode) renderResults();
     (audioBlock.querySelector('.mp3-only') as HTMLElement).hidden = opts.audio !== 'mp3';
     (audioBlock.querySelector('.pcm-only') as HTMLElement).hidden = !['wav', 'aiff'].includes(opts.audio);
     containerSeg.el.hidden = opts.codec === 'prores';
@@ -407,7 +439,11 @@ export async function mountMedia(root: HTMLElement) {
     return `${fmtTime(a ?? 0)} → ${b === null ? 'fin' : fmtTime(b)}`;
   }
 
-  function renderResults(errors: string[]) {
+  let lastErrors: string[] = [];
+  let renderedMode: Opts['mode'] | null = null;
+  function renderResults(errors = lastErrors) {
+    lastErrors = errors;
+    renderedMode = opts.mode;
     results.replaceChildren(
       ...analyzed.map((i) =>
         h(
@@ -419,10 +455,23 @@ export async function mountMedia(root: HTMLElement) {
             { class: 'media-item__body' },
             h('div', { class: 'media-item__title', title: i.title }, i.title),
             h('div', { class: 'media-item__meta muted' }, [i.site, i.uploader, fmtDuration(i.duration), qualityLabel(i.maxHeight)].filter(Boolean).join(' · ')),
+            opts.mode === 'music' ? announcedLine(i) : null,
           ),
         ),
       ),
       ...errors.map((e) => h('div', { class: 'preview__warn' }, icon('alert', 14), h('span', {}, e))),
+    );
+  }
+
+  /** Mode Musique : BPM et tonalité écrits par l'auteur, visibles avant même le téléchargement. */
+  function announcedLine(i: ProbeInfo): HTMLElement {
+    const a = parseAnnounced(i.title, i.description, (i.tags ?? []).join(' | '));
+    const parts = [a.bpm ? `${formatBpm(a.bpm)} BPM` : '', a.key ? `${keyShort(a.key)} (${camelot(a.key)})` : ''].filter(Boolean);
+    return h(
+      'div',
+      { class: `media-item__music${parts.length ? '' : ' muted'}` },
+      icon('music', 12),
+      parts.length ? `Annoncé : ${parts.join(' · ')} · mesure après téléchargement` : 'Rien d\'annoncé : BPM et tonalité seront mesurés sur le son',
     );
   }
 
@@ -481,7 +530,7 @@ export async function mountMedia(root: HTMLElement) {
   function startJob(info: ProbeInfo, start: string, end: string) {
     const job: Job = { key: `j${jobs.length + 1}`, info, opts: { ...opts, start, end }, requestId: null, state: 'running', event: { type: 'stage', stage: 'Préparation' } };
     jobs.unshift(job);
-    const { compressOn, ...rest } = job.opts;
+    const { compressOn, musicTag, ...rest } = job.opts;
     const compress = compressOn && rest.mode === 'video' && rest.codec !== 'prores' && rest.container !== 'webm' ? rest.compress : 0;
     job.opts.compress = compress;
     const req = engine.download({ url: info.url, ...rest, compress }, (e) => {
@@ -490,12 +539,29 @@ export async function mountMedia(root: HTMLElement) {
     });
     job.requestId = req.id;
     req.promise
-      .then((done) => {
-        job.state = 'done';
+      .then(async (done) => {
         job.file = done.file;
         job.size = done.size;
+        if (rest.mode === 'music' && done.file) {
+          job.event = { type: 'stage', stage: 'Analyse du tempo et de la tonalité', percent: 100 };
+          renderJob(job);
+          const track = await analyzeDownload(info, done.file);
+          job.track = track;
+          const label = retained(track).label;
+          if (musicTag && track.state === 'done' && label) {
+            const name = done.file.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, '');
+            try {
+              job.file = (await engine.rename(done.file, `${name} (${label})`)).file;
+              setTrackFile(track, job.file);
+            } catch {
+              /* nom d'origine gardé */
+            }
+          }
+        }
+        job.state = 'done';
         renderJob(job);
-        toast(`Téléchargé : ${info.title.slice(0, 50)}`, 'success');
+        const music = job.track?.state === 'done' ? ` · ${retained(job.track).label}` : '';
+        toast(`Téléchargé : ${info.title.slice(0, 50)}${music}`, 'success');
       })
       .catch((e) => {
         job.state = job.state === 'cancelled' ? 'cancelled' : 'error';
@@ -516,7 +582,7 @@ export async function mountMedia(root: HTMLElement) {
     const e = job.event;
     const passage = job.opts.start || job.opts.end ? ` · ${fmtTime(+job.opts.start || 0)}→${job.opts.end ? fmtTime(+job.opts.end) : 'fin'}` : '';
     const squeeze = job.opts.mode === 'video' && job.opts.compress ? ` · −${job.opts.compress} %` : '';
-    const label = (job.opts.mode === 'audio' ? job.opts.audio.toUpperCase() : job.opts.mode === 'image' ? 'Image' : `${job.opts.codec === 'prores' ? 'MOV' : job.opts.container.toUpperCase()} ${job.opts.quality ? qualityLabel(job.opts.quality) : 'max'}`) + passage + squeeze;
+    const label = (job.opts.mode === 'audio' ? job.opts.audio.toUpperCase() : job.opts.mode === 'music' ? `${job.opts.audio.toUpperCase()} · BPM` : job.opts.mode === 'image' ? 'Image' : `${job.opts.codec === 'prores' ? 'MOV' : job.opts.container.toUpperCase()} ${job.opts.quality ? qualityLabel(job.opts.quality) : 'max'}`) + passage + squeeze;
     const actions: Node[] = [];
     if (job.state === 'running') {
       const stop = h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Annuler' }, icon('stop', 13));
@@ -531,6 +597,11 @@ export async function mountMedia(root: HTMLElement) {
       const open = h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Ouvrir' }, icon('play', 13));
       open.addEventListener('click', () => engine.open(job.file!));
       actions.push(reveal, open);
+      if (job.track) {
+        const see = h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Voir dans Musique' }, icon('music', 13));
+        see.addEventListener('click', () => showTrack(job.track!));
+        actions.push(see);
+      }
       if (job.opts.mode === 'image') {
         const conv = h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Envoyer au convertisseur' }, icon('send', 13));
         conv.addEventListener('click', async () => {
@@ -542,9 +613,14 @@ export async function mountMedia(root: HTMLElement) {
       }
     }
     const pct = job.state === 'done' ? 100 : e.percent ?? 0;
+    const music = job.track
+      ? job.track.state === 'done'
+        ? ` · ${musicSummary(job.track)}`
+        : ` · BPM / tonalité non détectés (${job.track.error ?? 'erreur'})`
+      : '';
     const line =
       job.state === 'done'
-        ? `Terminé · ${job.opts.mode === 'video' ? formatMB(job.size ?? 0) : formatBytes(job.size ?? 0)}`
+        ? `Terminé · ${job.opts.mode === 'video' ? formatMB(job.size ?? 0) : formatBytes(job.size ?? 0)}${music}`
         : job.state === 'cancelled'
           ? 'Annulé'
           : job.state === 'error'
@@ -562,6 +638,11 @@ export async function mountMedia(root: HTMLElement) {
       h('div', { class: 'job__bar' }, h('div', { style: `width:${pct}%` })),
       h('div', { class: 'job__line' }, line),
     );
+  }
+
+  function musicSummary(t: Track): string {
+    const r = retained(t);
+    return [r.bpm ? `${formatBpm(r.bpm)} BPM` : '', r.key ? `${keyShort(r.key)} (${camelot(r.key)})` : ''].filter(Boolean).join(' · ');
   }
 
   async function refreshStatus() {

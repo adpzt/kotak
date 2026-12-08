@@ -1,6 +1,6 @@
 import { h, icon, type IconName } from './dom';
 
-export type ModuleId = 'convert' | 'colors' | 'fonts' | 'grab' | 'media';
+export type ModuleId = 'convert' | 'colors' | 'fonts' | 'grab' | 'media' | 'music';
 
 const MODULES: { id: ModuleId; label: string; icon: IconName }[] = [
   { id: 'convert', label: 'Convertir', icon: 'convert' },
@@ -8,6 +8,7 @@ const MODULES: { id: ModuleId; label: string; icon: IconName }[] = [
   { id: 'fonts', label: 'Typo', icon: 'type' },
   { id: 'grab', label: 'Scrap', icon: 'grab' },
   { id: 'media', label: 'Lien', icon: 'link' },
+  { id: 'music', label: 'Musique', icon: 'music' },
 ];
 
 const KEY = 'kotak.module';

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Moteur local d'Kotak (Native Messaging) : pilote yt-dlp et ffmpeg pour le module Médias.
+Moteur local d'Kotak (Native Messaging) : pilote yt-dlp et ffmpeg pour le module Médias
+(et prépare le son pour l'analyse BPM / tonalité du module Musique).
 
 Protocole : messages JSON préfixés par leur longueur (4 octets), sur stdin / stdout.
 Chaque requête porte un `id` ; les réponses reprennent cet `id` :
@@ -175,6 +176,11 @@ def cmd_probe(msg):
         "hasVideo": bool(heights) or bool(info.get("height")),
         "hasAudio": has_audio,
         "formats": format_sizes(formats, info.get("duration")),
+        # Pour le mode Musique : BPM et tonalité sont souvent écrits par le beatmaker.
+        "description": (info.get("description") or "")[:8000],
+        "tags": [str(t) for t in (info.get("tags") or [])][:40],
+        "artist": info.get("artist") or info.get("creator") or "",
+        "track": info.get("track") or "",
     }
 
 
@@ -405,7 +411,7 @@ def cmd_download(msg):
                 sort += ",vcodec:h264,acodec:aac"
             args += ["-f", "bv*+ba/b", "-S", sort]
             args += ["--merge-output-format", container if codec == "original" else "mkv"]
-        elif mode == "audio":
+        elif mode in ("audio", "music"):
             args += ["-f", "ba/b"]
         else:
             args += ["--skip-download", "--write-thumbnail", "--convert-thumbnails", "png"]
@@ -434,7 +440,7 @@ def cmd_download(msg):
         stem = safe_name(os.path.splitext(os.path.basename(src))[0])
         final_src = src
 
-        if mode == "audio":
+        if mode in ("audio", "music"):
             _, _, dur = probe_media(src)
             fmt = msg.get("audio", "mp3")
             depth = int(msg.get("depth") or 16)
@@ -738,9 +744,40 @@ def cmd_read_file(msg):
     send_file(msg["id"], msg["file"])
 
 
+ANALYSIS_RATE = 11025  # même valeur que ANALYSIS_RATE dans src/lib/music.ts
+
+
+def cmd_pcm(msg):
+    """Son d'un fichier (téléchargé ou déposé) réduit pour l'analyse BPM / tonalité :
+    mono, 11 025 Hz, entiers 16 bits ; 15 min au plus (environ 20 Mo)."""
+    path = msg.get("file") or _upload(msg.get("upload"))["path"]
+    tmp = tempfile.mkdtemp(prefix="kotak-pcm-")
+    try:
+        out = os.path.join(tmp, "audio.raw")
+        r = run_quiet([FFMPEG, "-hide_banner", "-loglevel", "error", "-i", path, "-vn", "-ac", "1", "-ar", str(ANALYSIS_RATE),
+                       "-t", "900", "-f", "s16le", "-y", out], timeout=300)
+        if r.returncode != 0 or not os.path.exists(out) or os.path.getsize(out) == 0:
+            raise RuntimeError("Son illisible : " + (r.stderr.strip().splitlines() or ["fichier sans piste audio"])[-1][:200])
+        send_file(msg["id"], out)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cmd_rename(msg):
+    """Renomme un fichier téléchargé (même dossier, même extension), ex. pour y ajouter BPM et tonalité."""
+    src = msg["file"]
+    if not os.path.isfile(src):
+        raise RuntimeError("Fichier introuvable")
+    ext = os.path.splitext(src)[1]
+    dest = unique_path(os.path.dirname(src), safe_name(msg.get("name") or "") + ext)
+    os.rename(src, dest)
+    return {"file": dest}
+
+
 SIMPLE = {"status": cmd_status, "probe": cmd_probe, "choose_dir": cmd_choose_dir, "reveal": cmd_reveal, "open": cmd_open, "cancel": cmd_cancel,
-          "upload_begin": cmd_upload_begin, "upload_chunk": cmd_upload_chunk, "video_info": cmd_video_info, "discard": cmd_discard}
-STREAMING = {"download": cmd_download, "frame": cmd_frame, "read_file": cmd_read_file, "compress": cmd_compress}
+          "upload_begin": cmd_upload_begin, "upload_chunk": cmd_upload_chunk, "video_info": cmd_video_info, "discard": cmd_discard,
+          "rename": cmd_rename}
+STREAMING = {"download": cmd_download, "frame": cmd_frame, "read_file": cmd_read_file, "compress": cmd_compress, "pcm": cmd_pcm}
 
 
 def handle(msg):

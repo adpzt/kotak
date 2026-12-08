@@ -6,6 +6,8 @@ import { ACCEPTED_EXT } from '../../core/decoders';
 import { currentModule, showModule } from '../nav';
 import { addVideos } from './videos';
 import { looksLikeVideo } from '../../lib/video';
+import { looksLikeAudio } from '../../lib/music-client';
+import { addMusicFiles } from '../modules/music';
 
 const IMAGE_EXT = ACCEPTED_EXT;
 const ACCEPT_LIST = '.svg,.svgz,.ico,.heic,.heif,.hif,.tif,.tiff,.psd,.psb,.jxl,.qoi,.tga,.pdf,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.dng,.raf,.orf,.rw2,.rwl,.pef,.ptx,.srw,.x3f,.3fr,.fff,.iiq,.mos,.mef,.mrw,.erf,.kdc,.dcr';
@@ -28,8 +30,15 @@ function looksLikeImage(f: File): boolean {
   return f.type.startsWith('image/') || f.type === 'application/pdf' || IMAGE_EXT.test(f.name);
 }
 
-/** Vidéos vers la compression vidéo, le reste vers le convertisseur d'images. */
+/** Sons vers Musique (et les vidéos aussi quand on y est), vidéos vers la compression, le reste vers le convertisseur. */
 function addFiles(files: File[]) {
+  const inMusic = currentModule() === 'music';
+  const sounds = files.filter((f) => looksLikeAudio(f) || (inMusic && looksLikeVideo(f)));
+  if (sounds.length) {
+    if (!inMusic) showModule('music');
+    addMusicFiles(sounds);
+  }
+  files = files.filter((f) => !sounds.includes(f));
   const vids = files.filter(looksLikeVideo);
   const imgs = files.filter((f) => !looksLikeVideo(f) && looksLikeImage(f));
   if (vids.length) {
@@ -212,7 +221,7 @@ export function mountDropzone(root: HTMLElement) {
     if (!dt) return;
     const all = await filesFromDataTransfer(dt);
     const files = addFiles(all);
-    if (all.some(looksLikeVideo) && !files.length) return;
+    if (all.some((f) => looksLikeVideo(f) || looksLikeAudio(f)) && !files.length) return;
     if (files.length) {
       addAndReport(files.map((f) => ({ blob: f, name: f.name })));
       return;
@@ -227,7 +236,7 @@ export function mountDropzone(root: HTMLElement) {
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
     const pasted = Array.from(e.clipboardData?.files ?? []);
     const files = addFiles(pasted);
-    if (pasted.some(looksLikeVideo)) {
+    if (pasted.some((f) => looksLikeVideo(f) || looksLikeAudio(f))) {
       e.preventDefault();
       if (!files.length) return;
     }

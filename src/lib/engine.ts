@@ -25,6 +25,11 @@ export interface ProbeInfo {
     video: { h: number; h264: boolean; size: number; muxed: boolean; hls?: boolean; pref?: number }[];
     audio: { size: number; aac: boolean; abr: number } | null;
   };
+  /** Texte de l'auteur (BPM et tonalité y sont souvent indiqués). */
+  description?: string;
+  tags?: string[];
+  artist?: string;
+  track?: string;
 }
 
 /** Vidéo déposée dans le panneau, analysée par ffprobe. */
@@ -52,7 +57,8 @@ export interface CompressOptions {
 
 export interface DownloadOptions {
   url: string;
-  mode: 'video' | 'audio' | 'image';
+  /** music = audio + détection du BPM et de la tonalité. */
+  mode: 'video' | 'audio' | 'music' | 'image';
   quality: number; // 0 = maximum
   container: 'mp4' | 'mov' | 'mkv' | 'webm';
   codec: 'original' | 'h264' | 'hevc' | 'prores';
@@ -202,4 +208,8 @@ export const engine = {
     return request<JobEvent>('compress', opts, onEvent);
   },
   discard: (upload: string) => request('discard', { upload }).promise.catch(() => undefined),
+  /** Son réduit pour l'analyse (mono, ANALYSIS_RATE, entiers 16 bits) d'un fichier du moteur ou d'un fichier envoyé. */
+  pcm: (src: { file: string } | { upload: string }) => request<Uint8Array>('pcm', src).promise,
+  /** Renomme un fichier téléchargé (nom sans extension) ; renvoie son nouveau chemin. */
+  rename: (file: string, name: string) => request<{ file: string }>('rename', { file, name }).promise,
 };
