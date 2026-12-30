@@ -12,7 +12,6 @@ import { mountColors } from './modules/colors';
 import { mountGrab } from './modules/grab';
 import { mountFonts } from './modules/fonts';
 import { mountMedia } from './modules/media';
-import { mountMusic } from './modules/music';
 import { mountVideos } from './components/videos';
 
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -30,9 +29,8 @@ async function boot() {
   await mountColors($('mod-colors'));
   mountFonts($('mod-fonts'));
   mountGrab($('mod-grab'), $('grab-footer'));
-  await mountMedia($('mod-media'));
-  await mountMusic($('mod-music'));
-  mountNav($('tabs'));
+  await mountMedia($('mod-media'), $('media-footer'));
+  mountNav($('tabs'), $('style-tabs'));
   document.body.classList.add('is-ready');
 }
 

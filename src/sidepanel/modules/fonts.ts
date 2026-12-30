@@ -287,7 +287,7 @@ export function mountFonts(root: HTMLElement) {
   const list = h('div', { class: 'typo-list' });
   const emptyMsg = h('div', { class: 'grab-empty muted' });
 
-  root.append(head, inspectBtn, summaryRow, list, emptyMsg);
+  root.append(inspectBtn, head, summaryRow, list, emptyMsg);
 
   async function activeTab() {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });

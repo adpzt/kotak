@@ -71,14 +71,14 @@ export async function mountColors(root: HTMLElement) {
 
   // ---------- Couleur courante ----------
   const swatch = h('div', { class: 'swatch' });
-  const swatchHex = h('span', { class: 'swatch__hex' });
-  swatch.append(swatchHex);
-  const hexInput = h('input', { type: 'text', class: 'input mono hex-input', maxlength: 7, spellcheck: false, 'aria-label': 'Code HEX' });
+  const hexInput = h('input', { type: 'text', class: 'hex-input', maxlength: 7, spellcheck: false, 'aria-label': 'Code HEX' });
   hexInput.addEventListener('change', () => {
     const rgb = parseHex(hexInput.value);
     if (rgb) setCurrent(rgb, true);
     else if (current) hexInput.value = hexOf(current);
   });
+
+  swatch.append(h('label', { class: 'swatch__hex', title: 'Clique pour saisir un code' }, '#', hexInput));
 
   const valueRows = new Map<string, HTMLElement>();
   const row = (key: string, label: string) => {
@@ -95,9 +95,9 @@ export async function mountColors(root: HTMLElement) {
   const card = h(
     'section',
     { class: 'card color-card' },
-    h('div', { class: 'color-card__top' }, swatch, h('div', { class: 'stack color-card__edit' }, h('span', { class: 'field__label' }, 'Code HEX'), hexInput, h('span', { class: 'field__hint' }, 'Copié automatiquement sans #, prêt pour Photoshop'))),
+    swatch,
     values,
-    h('p', { class: 'note' }, icon('alert', 12), ' CMJN approximatif : Photoshop applique le profil d\'impression du document.'),
+    h('p', { class: 'note' }, icon('alert', 12), ' HEX copié sans # dès le prélèvement. CMJN approximatif : Photoshop applique le profil d\'impression du document.'),
   );
 
   // ---------- Historique ----------
@@ -158,7 +158,6 @@ export async function mountColors(root: HTMLElement) {
     const hex = hexOf(current);
     swatch.style.background = `#${hex}`;
     swatch.classList.toggle('is-light', isLight(current));
-    swatchHex.textContent = `#${hex}`;
     if (document.activeElement !== hexInput) hexInput.value = hex;
     const [c, m, y, k] = cmykOf(current);
     const [hh, s, l] = hslOf(current);

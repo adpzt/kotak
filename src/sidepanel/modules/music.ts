@@ -1,11 +1,10 @@
-// Module Musique : BPM et tonalité d'une prod.
+// Mode Musique du module Lien : BPM et tonalité d'une prod.
 // Deux sources croisées : ce que l'auteur annonce (titre, description, tags d'une vidéo YouTube…)
 // et la mesure faite sur le son (tempo par autocorrélation des attaques, tonalité par chromagramme).
-// Les morceaux arrivent du module Lien (mode « Musique ») ou d'un fichier glissé ici.
+// Les morceaux arrivent d'un lien téléchargé ou d'un fichier glissé ici.
 import { h, icon } from '../dom';
 import { toast } from '../components/toast';
 import { copyText } from '../../lib/clipboard';
-import { currentModule, showModule } from '../nav';
 import { engine, type ProbeInfo } from '../../lib/engine';
 import { analyzeEngineFile, analyzeFile, looksLikeAudio } from '../../lib/music-client';
 import { looksLikeVideo } from '../../lib/video';
@@ -22,7 +21,7 @@ import {
   type Announced,
   type MusicKey,
 } from '../../lib/music';
-import { useMusicMode } from './media';
+import { inMusicMode, openMusicMode } from './media';
 
 export interface Track {
   id: string;
@@ -62,6 +61,8 @@ const MAX = 40;
 let tracks: Track[] = [];
 let render: () => void = () => undefined;
 let save: () => void = () => undefined;
+/** Morceaux précédents, repliés sous le dernier. */
+let older: HTMLDetailsElement | null = null;
 
 function newTrack(p: Partial<Track> & Pick<Track, 'title' | 'source'>): Track {
   const t: Track = { id: `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, state: 'analyzing', ts: Date.now(), ...p };
@@ -126,7 +127,8 @@ export function setTrackFile(t: Track, file: string) {
 }
 
 export function showTrack(t: Track) {
-  showModule('music');
+  openMusicMode();
+  if (older && t.el && older.contains(t.el)) older.open = true;
   requestAnimationFrame(() => t.el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }));
 }
 
@@ -276,7 +278,7 @@ function renderTrack(t: Track) {
 
 // ------------------------------------------------------------------ tap tempo
 
-function mountTap(): HTMLElement {
+function mountTap(): { toggle: HTMLElement; body: HTMLElement } {
   let taps: number[] = [];
   const value = h('div', { class: 'tap__value' }, '—');
   const hint = h('div', { class: 'tap__hint muted' }, 'Tape en rythme (4 fois minimum) · touche T');
@@ -322,25 +324,29 @@ function mountTap(): HTMLElement {
     update();
   });
   document.addEventListener('keydown', (e) => {
-    if (currentModule() !== 'music' || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!inMusicMode() || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
     if (e.key === 't' || e.key === 'T') {
       e.preventDefault();
+      open(true);
       tap();
     }
   });
-  return h(
-    'section',
-    { class: 'card tap' },
-    h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'Tap tempo'), reset),
-    h('div', { class: 'tap__row' }, pad, h('div', { class: 'tap__out' }, value, h('div', { class: 'stat__label' }, 'BPM'), hint)),
-  );
+  const body = h('div', { class: 'tap', hidden: true }, h('div', { class: 'tap__row' }, pad, h('div', { class: 'tap__out' }, value, h('div', { class: 'stat__label' }, 'BPM'), hint, reset)));
+  const toggle = h('button', { type: 'button', class: 'btn btn--ghost', 'aria-expanded': 'false', title: 'Touche T' }, icon('music', 15), 'Taper le tempo');
+  const open = (on: boolean) => {
+    body.hidden = !on;
+    toggle.setAttribute('aria-expanded', String(on));
+  };
+  toggle.addEventListener('click', () => open(body.hidden));
+  return { toggle, body };
 }
 
 // ------------------------------------------------------------------ montage
 
-export async function mountMusic(root: HTMLElement) {
+/** `results` : morceaux analysés ; `tools` : fichier à soi et tap tempo. */
+export async function mountMusic(results: HTMLElement, tools: HTMLElement) {
   try {
     const saved = (await chrome.storage.local.get(KEY))[KEY] as Track[] | undefined;
     tracks = (saved ?? []).filter((t) => t.state === 'done');
@@ -359,24 +365,20 @@ export async function mountMusic(root: HTMLElement) {
   });
   const drop = h(
     'button',
-    { type: 'button', class: 'drop-compact music-drop', onclick: () => input.click() },
-    icon('music', 16),
-    h('span', {}, 'Glisse un morceau'),
-    h('span', { class: 'drop-compact__hint', title: 'MP3, WAV, AIFF, FLAC, M4A, OGG… ou une vidéo' }, 'MP3 · WAV · AIFF…'),
+    { type: 'button', class: 'btn btn--ghost', title: 'MP3, WAV, AIFF, FLAC, M4A, OGG… ou une vidéo', onclick: () => input.click() },
+    icon('upload', 15),
+    'Glisser un morceau',
   );
-  const fromLink = h('button', { type: 'button', class: 'btn btn--ghost btn--sm' }, icon('link', 14), 'Depuis un lien (YouTube, SoundCloud…)');
-  fromLink.addEventListener('click', () => {
-    useMusicMode();
-    showModule('media');
-  });
-  const intro = h(
-    'section',
-    { class: 'card' },
-    h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'BPM et tonalité')),
-    input,
-    drop,
-    h('div', { class: 'row music-actions' }, fromLink),
-    h('p', { class: 'field__hint' }, "Pour un lien, Kotak lit ce que le beatmaker a écrit (titre, description) et le vérifie en mesurant le son. Tout reste sur ton ordinateur."),
+  const tap = mountTap();
+  tools.append(
+    h(
+      'section',
+      { class: 'card' },
+      h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'Fichier ou tap tempo')),
+      input,
+      h('div', { class: 'music-tools' }, drop, tap.toggle),
+      tap.body,
+    ),
   );
 
   const count = h('span', { class: 'section__count' });
@@ -387,15 +389,21 @@ export async function mountMusic(root: HTMLElement) {
     save();
     render();
   });
+  const latest = h('div', { class: 'tracks' });
   const list = h('div', { class: 'tracks' });
-  const listCard = h('section', { class: 'card' }, h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'Morceaux'), h('div', { class: 'row' }, count, clear)), list);
-
-  root.append(intro, listCard, mountTap());
+  const olderEl = h('details', { class: 'advanced tracks-older' }, h('summary', {}, 'Morceaux précédents', count), list);
+  older = olderEl;
+  const card = h('section', { class: 'card' }, h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'BPM et tonalité'), clear), latest, olderEl);
+  results.append(card);
 
   render = () => {
-    listCard.hidden = tracks.length === 0;
-    count.textContent = String(tracks.length);
-    list.replaceChildren(...tracks.map((t) => (t.el ??= h('article', { class: 'track' }))));
+    card.hidden = tracks.length === 0;
+    const el = (t: Track) => (t.el ??= h('article', { class: 'track' }));
+    const rest = tracks.slice(1);
+    latest.replaceChildren(...tracks.slice(0, 1).map(el));
+    list.replaceChildren(...rest.map(el));
+    olderEl.hidden = rest.length === 0;
+    count.textContent = String(rest.length);
     tracks.forEach(renderTrack);
   };
   render();

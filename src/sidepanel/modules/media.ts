@@ -1,7 +1,7 @@
 // Module Médias : colle un lien (YouTube, TikTok, X, Instagram, Vimeo…) et télécharge
 // en vidéo (jusqu'à 4K/8K), audio (MP3, WAV…) ou image, via le moteur local yt-dlp + ffmpeg.
-// Mode Musique : audio + BPM et tonalité (annoncés par l'auteur et mesurés), envoyés au module Musique.
-import { h, icon } from '../dom';
+// Mode Musique : audio + BPM et tonalité (annoncés par l'auteur et mesurés), affichés sur place (music.ts).
+import { h, icon, type IconName } from '../dom';
 import { toast } from '../components/toast';
 import { store } from '../store';
 import { currentModule, onModuleChange, showModule } from '../nav';
@@ -9,14 +9,20 @@ import { engine, engineError, engineStatus, type DownloadOptions, type EngineSta
 import { formatBytes } from '../../lib/files';
 import { estimateDownload, formatMB } from '../../lib/video';
 import { camelot, formatBpm, keyShort, parseAnnounced } from '../../lib/music';
-import { analyzeDownload, retained, setTrackFile, showTrack, type Track } from './music';
+import { analyzeDownload, mountMusic, retained, setTrackFile, showTrack, type Track } from './music';
 
 type Opts = Omit<DownloadOptions, 'url'> & { compressOn: boolean; musicTag: boolean };
 
 let musicModeHook: () => void = () => undefined;
-/** Ouvre le module Lien directement en mode Musique (depuis le module Musique). */
-export function useMusicMode() {
+let musicOn = false;
+/** Vrai quand Lien est affiché en mode Musique (les sons déposés y sont analysés). */
+export function inMusicMode(): boolean {
+  return currentModule() === 'media' && musicOn;
+}
+/** Ouvre Lien en mode Musique. */
+export function openMusicMode() {
   musicModeHook();
+  if (currentModule() !== 'media') showModule('media');
 }
 
 const KEY = 'kotak.media';
@@ -142,7 +148,7 @@ function qualityLabel(height: number | null): string {
   return `${height}p`;
 }
 
-export async function mountMedia(root: HTMLElement) {
+export async function mountMedia(root: HTMLElement, footer: HTMLElement) {
   let opts: Opts = { ...DEFAULTS };
   try {
     opts = { ...DEFAULTS, ...((await chrome.storage.local.get(KEY))[KEY] as Partial<Opts> | undefined), start: '', end: '' };
@@ -160,28 +166,43 @@ export async function mountMedia(root: HTMLElement) {
   const statusBox = h('section', { class: 'card engine' });
 
   // ---------- Liens ----------
-  const links = h('textarea', { class: 'input links', rows: 3, placeholder: 'Colle un ou plusieurs liens (un par ligne)\nYouTube, TikTok, Instagram, X, Vimeo, Facebook, SoundCloud…', spellcheck: false });
-  const tabBtn = h('button', { type: 'button', class: 'btn btn--ghost btn--sm' }, icon('link', 14), "Lien de l'onglet");
+  const links = h('textarea', { class: 'links', rows: 1, placeholder: 'Colle un ou plusieurs liens', title: 'YouTube, TikTok, Instagram, X, Vimeo, Facebook, SoundCloud… Un lien par ligne (Maj + Entrée).', 'aria-label': 'Liens', spellcheck: false });
+  const tabBtn = h('button', { type: 'button', class: 'btn btn--ghost btn--sm', title: "Prendre le lien de l'onglet ouvert" }, 'Onglet actuel');
   const analyzeBtn = h('button', { type: 'button', class: 'btn btn--primary btn--sm' }, icon('refresh', 14), 'Analyser');
   const results = h('div', { class: 'media-results' });
-  const linkCard = h('section', { class: 'card' }, h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'Liens')), links, h('div', { class: 'row media-actions' }, tabBtn, h('span', { class: 'spacer' }), analyzeBtn), results);
+  const linkCard = h('section', { class: 'card link-card' }, h('div', { class: 'linkbox' }, icon('link', 16), links, tabBtn, analyzeBtn), results);
+  /** Champ vide : lien de l'onglet ; champ rempli : analyser. La hauteur suit le nombre de lignes. */
+  const syncLinks = () => {
+    const filled = !!links.value.trim();
+    tabBtn.hidden = filled;
+    analyzeBtn.hidden = !filled;
+    links.rows = Math.min(6, Math.max(1, links.value.split('\n').length));
+  };
+  links.addEventListener('input', syncLinks);
+  links.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    analyze();
+  });
+  syncLinks();
 
   tabBtn.addEventListener('click', async () => {
     const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     if (!tab?.url || !/^https?:/.test(tab.url)) return toast("L'onglet actuel n'a pas de lien web", 'error');
-    links.value = links.value.trim() ? `${links.value.trim()}\n${tab.url}` : tab.url;
+    links.value = tab.url;
+    syncLinks();
     analyze();
   });
   analyzeBtn.addEventListener('click', () => analyze());
   links.addEventListener('paste', () => setTimeout(() => analyze(), 50));
 
   // ---------- Options ----------
-  const seg = <T extends string>(items: [T, string][], get: () => T, set: (v: T) => void) => {
-    const buttons = items.map(([v, l]) => h('button', { type: 'button', class: 'seg__btn', onclick: () => {
+  const seg = <T extends string>(items: [T, string, IconName?][], get: () => T, set: (v: T) => void) => {
+    const buttons = items.map(([v, l, ic]) => h('button', { type: 'button', class: 'seg__btn', onclick: () => {
       set(v);
       save();
       renderOptions();
-    } }, l));
+    } }, ic ? icon(ic, 15) : null, h('span', {}, l)));
     return { el: h('div', { class: 'seg' }, buttons), sync: () => buttons.forEach((b, i) => b.classList.toggle('is-on', items[i][0] === get())) };
   };
   const select = <T extends string | number>(items: [T, string][], get: () => T, set: (v: T) => void, label: string) => {
@@ -196,7 +217,8 @@ export async function mountMedia(root: HTMLElement) {
   };
   const field = (label: string, ...children: Node[]) => h('div', { class: 'field' }, h('div', { class: 'field__label' }, h('span', {}, label)), ...children);
 
-  const modeSeg = seg<Opts['mode']>([['video', 'Vidéo'], ['audio', 'Audio'], ['music', 'Musique'], ['image', 'Miniature']], () => opts.mode, (v) => (opts.mode = v));
+  const modeSeg = seg<Opts['mode']>([['video', 'Vidéo', 'film'], ['audio', 'Audio', 'play'], ['music', 'Musique', 'music'], ['image', 'Miniature', 'image']], () => opts.mode, (v) => (opts.mode = v));
+  modeSeg.el.classList.add('seg--main');
   musicModeHook = () => {
     opts.mode = 'music';
     save();
@@ -255,7 +277,7 @@ export async function mountMedia(root: HTMLElement) {
   const clipBlock = h(
     'div',
     { class: 'field' },
-    h('label', { class: 'check' }, clipToggle, h('span', { class: 'check__box' }, icon('check', 12)), h('span', {}, 'Seulement un passage (de tel moment à tel moment)')),
+    h('label', { class: 'check' }, clipToggle, h('span', { class: 'check__box' }, icon('check', 12)), h('span', {}, 'Seulement un passage')),
     clipRow,
   );
   const cookiesSel = select<string>(BROWSERS, () => opts.cookies, (v) => (opts.cookies = v), 'Session');
@@ -290,10 +312,10 @@ export async function mountMedia(root: HTMLElement) {
   const compressBlock = h(
     'div',
     { class: 'field' },
-    h('label', { class: 'check' }, compressToggle, h('span', { class: 'check__box' }, icon('check', 12)), h('span', {}, 'Compresser la vidéo (meilleure qualité possible pour le poids choisi)')),
+    h('label', { class: 'check' }, compressToggle, h('span', { class: 'check__box' }, icon('check', 12)), h('span', {}, 'Compresser la vidéo')),
     compressDetail,
   );
-  const estimateLine = h('p', { class: 'field__hint media-estimate' });
+  const engineInfo = h('p', { class: 'field__hint' });
 
   const videoBlock = h('div', { class: 'stack' }, field('Qualité', qualitySel.el), field('Format', containerSeg.el), field('Codec', codecSel.el, codecNote), compressBlock);
   const audioBlock = h('div', { class: 'stack' }, field('Format audio', audioSeg.el), h('div', { class: 'mp3-only' }, field('Débit', bitrateSel.el)), h('div', { class: 'pcm-only' }, field('Profondeur', depthSeg.el)));
@@ -305,46 +327,57 @@ export async function mountMedia(root: HTMLElement) {
   const musicBlock = h(
     'div',
     { class: 'stack' },
-    h('p', { class: 'field__hint' }, "Télécharge le son puis trouve le BPM et la tonalité : lus dans le titre et la description quand le beatmaker les donne, et mesurés sur le son. Résultats dans l'onglet Musique."),
+    h('p', { class: 'field__hint' }, "Télécharge le son puis trouve le BPM et la tonalité : lus dans le titre et la description quand le beatmaker les donne, et mesurés sur le son."),
     h('label', { class: 'check' }, musicTagInput, h('span', { class: 'check__box' }, icon('check', 12)), h('span', {}, 'Ajouter BPM et tonalité au nom du fichier')),
   );
   const optionsCard = h(
     'section',
     { class: 'card settings' },
-    h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'Téléchargement')),
-    modeSeg.el,
     videoBlock,
     audioBlock,
     musicBlock,
     clipBlock,
-    estimateLine,
     h('details', { class: 'advanced' },
       h('summary', {}, 'Session et dossier'),
       field('Session (contenus privés, Instagram, YouTube restreint)', cookiesSel.el, h('p', { class: 'field__hint' }, 'Utilise ta connexion du navigateur choisi. macOS peut demander l\'accès au trousseau la première fois.')),
       field('Dossier', h('div', { class: 'row' }, dirLabel, dirBtn)),
+      engineInfo,
     ),
   );
 
-  const dlBtn = h('button', { type: 'button', class: 'btn btn--primary media-go' }, icon('download', 16), h('span', {}, 'Télécharger'));
+  const dlBtn = h('button', { type: 'button', class: 'btn btn--primary' }, icon('download', 16), h('span', {}, 'Télécharger'));
   dlBtn.addEventListener('click', () => startAll());
 
   const queue = h('div', { class: 'media-queue' });
   const queueCard = h('section', { class: 'card' }, h('div', { class: 'section__head' }, h('h2', { class: 'section__title' }, 'Téléchargements')), queue);
 
-  const work = h('div', { class: 'stack media-work' }, linkCard, optionsCard, dlBtn, queueCard);
-  root.append(statusBox, work);
+  const footTitle = h('strong', {});
+  const footSub = h('div', { class: 'muted ellipsis' });
+  footer.append(h('div', { class: 'footer__row' }, h('div', { class: 'footer__summary' }, footTitle, footSub), dlBtn));
+
+  // Les morceaux et l'analyse d'un fichier ne dépendent pas du moteur : visibles même s'il manque.
+  const musicResults = h('div', { class: 'music-host' });
+  const musicTools = h('div', { class: 'music-host' });
+  await mountMusic(musicResults, musicTools);
+  root.append(statusBox, linkCard, modeSeg.el, musicResults, optionsCard, queueCard, musicTools);
 
   // ---------- Rendu ----------
+  function showWork(on: boolean) {
+    linkCard.hidden = !on;
+    optionsCard.hidden = !on;
+    footer.hidden = !on;
+  }
+
   function renderStatus() {
+    statusBox.hidden = !!status;
     if (checking && !status) {
       statusBox.className = 'card engine';
       statusBox.replaceChildren(h('span', { class: 'spinner spinner--sm' }), h('span', { class: 'muted' }, 'Vérification du moteur…'));
-      work.hidden = true;
+      showWork(false);
       return;
     }
     if (status) {
-      statusBox.className = 'card engine engine--ok';
-      statusBox.replaceChildren(icon('check', 14), h('span', {}, `Moteur prêt · yt-dlp ${status.ytdlp} · ffmpeg ${status.ffmpeg}`));
+      engineInfo.textContent = `Moteur prêt · yt-dlp ${status.ytdlp} · ffmpeg ${status.ffmpeg}`;
       dirLabel.textContent = status.dir.replace(/^\/Users\/[^/]+/, '~').replace(/^[A-Z]:\\Users\\[^\\]+/i, '~');
       dirLabel.title = status.dir;
     } else {
@@ -360,11 +393,14 @@ export async function mountMedia(root: HTMLElement) {
         ...detail,
       );
     }
-    work.hidden = !status;
+    showWork(!!status);
+    renderOptions();
   }
 
   function renderOptions() {
     modeSeg.sync();
+    musicOn = opts.mode === 'music';
+    musicResults.hidden = musicTools.hidden = !musicOn;
     qualitySel.sync();
     containerSeg.sync();
     codecSel.sync();
@@ -407,12 +443,18 @@ export async function mountMedia(root: HTMLElement) {
     compressHint.textContent = est
       ? `≈ ${formatMB(est)} → ≈ ${formatMB(est * (1 - opts.compress / 100))}. ${opts.codec === 'hevc' ? 'En HEVC.' : 'En H.264 (vidéos HDR gardées en HEVC 10 bits).'}`
       : 'Le poids final sera réduit de ce pourcentage.';
-    estimateLine.hidden = !est || opts.mode === 'image';
-    estimateLine.textContent = est
-      ? `Poids estimé : ≈ ${formatMB(compressing ? est * (1 - opts.compress / 100) : est)}${compressing ? ` (au lieu de ≈ ${formatMB(est)})` : ''}`
-      : '';
+    const n = analyzed.length;
+    footTitle.textContent = n ? `${n} lien${n > 1 ? 's' : ''} prêt${n > 1 ? 's' : ''}` : 'Aucun lien';
+    footSub.textContent = n
+      ? [
+          clip && opts.mode !== 'image' ? clip : '',
+          est && opts.mode !== 'image' ? `≈ ${formatMB(compressing ? est * (1 - opts.compress / 100) : est)}` : '',
+          compressing ? `−${opts.compress} %` : '',
+        ].filter(Boolean).join(' · ') || `Dossier : ${status?.dir.split(/[\\/]/).pop() ?? ''}`
+      : 'Colle un lien pour commencer';
+    footSub.title = footSub.textContent;
     (dlBtn.lastElementChild as HTMLElement).textContent =
-      (analyzed.length > 1 ? `Télécharger les ${analyzed.length}` : 'Télécharger') + (clip && opts.mode !== 'image' ? ` · passage ${clip}` : '') + (compressing ? ` · −${opts.compress} %` : '');
+      analyzed.length > 1 ? `Télécharger les ${analyzed.length}` : 'Télécharger';
     dlBtn.disabled = analyzed.length === 0;
   }
 
@@ -457,10 +499,19 @@ export async function mountMedia(root: HTMLElement) {
             h('div', { class: 'media-item__meta muted' }, [i.site, i.uploader, fmtDuration(i.duration), qualityLabel(i.maxHeight)].filter(Boolean).join(' · ')),
             opts.mode === 'music' ? announcedLine(i) : null,
           ),
+          h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Retirer ce lien', onclick: () => removeLink(i) }, icon('x', 14)),
         ),
       ),
       ...errors.map((e) => h('div', { class: 'preview__warn' }, icon('alert', 14), h('span', {}, e))),
     );
+  }
+
+  function removeLink(i: ProbeInfo) {
+    analyzed = analyzed.filter((x) => x !== i);
+    links.value = analyzed.length ? analyzed.map((x) => x.url).join('\n') : '';
+    syncLinks();
+    renderResults([]);
+    renderOptions();
   }
 
   /** Mode Musique : BPM et tonalité écrits par l'auteur, visibles avant même le téléchargement. */
@@ -523,8 +574,10 @@ export async function mountMedia(root: HTMLElement) {
     for (const info of analyzed) startJob(info, start, end);
     analyzed = [];
     links.value = '';
+    syncLinks();
     results.replaceChildren();
     renderOptions();
+    queueCard.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function startJob(info: ProbeInfo, start: string, end: string) {
@@ -560,6 +613,7 @@ export async function mountMedia(root: HTMLElement) {
         }
         job.state = 'done';
         renderJob(job);
+        if (job.track && inMusicMode()) showTrack(job.track);
         const music = job.track?.state === 'done' ? ` · ${retained(job.track).label}` : '';
         toast(`Téléchargé : ${info.title.slice(0, 50)}${music}`, 'success');
       })
@@ -598,7 +652,7 @@ export async function mountMedia(root: HTMLElement) {
       open.addEventListener('click', () => engine.open(job.file!));
       actions.push(reveal, open);
       if (job.track) {
-        const see = h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Voir dans Musique' }, icon('music', 13));
+        const see = h('button', { type: 'button', class: 'icon-btn icon-btn--sm', title: 'Voir le BPM et la tonalité' }, icon('music', 13));
         see.addEventListener('click', () => showTrack(job.track!));
         actions.push(see);
       }

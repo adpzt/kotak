@@ -8,6 +8,7 @@ import { addVideos } from './videos';
 import { looksLikeVideo } from '../../lib/video';
 import { looksLikeAudio } from '../../lib/music-client';
 import { addMusicFiles } from '../modules/music';
+import { inMusicMode, openMusicMode } from '../modules/media';
 
 const IMAGE_EXT = ACCEPTED_EXT;
 const ACCEPT_LIST = '.svg,.svgz,.ico,.heic,.heif,.hif,.tif,.tiff,.psd,.psb,.jxl,.qoi,.tga,.pdf,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.dng,.raf,.orf,.rw2,.rwl,.pef,.ptx,.srw,.x3f,.3fr,.fff,.iiq,.mos,.mef,.mrw,.erf,.kdc,.dcr';
@@ -32,10 +33,10 @@ function looksLikeImage(f: File): boolean {
 
 /** Sons vers Musique (et les vidéos aussi quand on y est), vidéos vers la compression, le reste vers le convertisseur. */
 function addFiles(files: File[]) {
-  const inMusic = currentModule() === 'music';
+  const inMusic = inMusicMode();
   const sounds = files.filter((f) => looksLikeAudio(f) || (inMusic && looksLikeVideo(f)));
   if (sounds.length) {
-    if (!inMusic) showModule('music');
+    if (!inMusic) openMusicMode();
     addMusicFiles(sounds);
   }
   files = files.filter((f) => !sounds.includes(f));
@@ -164,12 +165,19 @@ export function mountDropzone(root: HTMLElement) {
 
   const hero = h(
     'button',
-    { class: 'drop-hero', type: 'button', onclick: browse },
-    h('span', { class: 'drop-hero__icon' }, icon('upload', 26)),
-    h('span', { class: 'drop-hero__title' }, 'Glisse tes images ou vidéos ici'),
-    h('span', { class: 'drop-hero__sub' }, 'ou ', h('u', {}, 'parcours'), ', colle avec ', h('kbd', {}, '⌘V'), ', ou clic droit sur une image du web'),
-    h('span', { class: 'drop-hero__formats' }, 'JPG · PNG · WebP · AVIF · GIF · SVG · HEIC · TIFF · PSD · PDF · RAW · JPEG XL · BMP · ICO · TGA · QOI'),
-    h('span', { class: 'drop-hero__formats' }, 'Vidéos à compresser : MP4 · MOV · MKV · WebM · AVI…'),
+    {
+      class: 'drop-hero',
+      type: 'button',
+      title: 'Images : JPG, PNG, WebP, AVIF, GIF, SVG, HEIC, TIFF, PSD, PDF, RAW, JPEG XL, BMP, ICO, TGA, QOI\nVidéos : MP4, MOV, MKV, WebM, AVI…',
+      onclick: browse,
+    },
+    h('span', { class: 'drop-hero__icon' }, icon('upload', 24)),
+    h(
+      'span',
+      { class: 'drop-hero__text' },
+      h('span', { class: 'drop-hero__title' }, 'Glisse tes images ou vidéos'),
+      h('span', { class: 'drop-hero__sub' }, 'ou clique pour les choisir, colle avec ⌘V, ou clic droit sur une image du web'),
+    ),
   );
 
   const compact = h(
