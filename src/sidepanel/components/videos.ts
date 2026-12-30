@@ -12,10 +12,12 @@ interface VideoSettings {
   targetMB: number;
   codec: 'h264' | 'hevc';
   maxSide: number;
+  /** Lancer la compression dès que la vidéo est lue, sans passer par le bouton. */
+  auto: boolean;
 }
 
 const KEY = 'kotak.video';
-const DEFAULTS: VideoSettings = { mode: 'percent', percent: 30, targetMB: 25, codec: 'h264', maxSide: 0 };
+const DEFAULTS: VideoSettings = { mode: 'percent', percent: 30, targetMB: 25, codec: 'h264', maxSide: 0, auto: true };
 
 interface Video {
   id: number;
@@ -125,7 +127,8 @@ export async function addVideos(files: File[]) {
       v.state = 'error';
       v.error = e instanceof Error ? e.message : String(e);
     }
-    rerender();
+    if (v.state === 'ready' && settings.auto && videos.includes(v)) enqueue([v]);
+    else rerender();
   }
 }
 
@@ -331,6 +334,10 @@ export async function mountVideos(root: HTMLElement) {
   const sizes = seg<number>([[0, 'Origine'], [2160, '4K'], [1080, '1080p'], [720, '720p']], () => settings.maxSide, (v) => (settings.maxSide = v));
   const sizesHint = h('span', { class: 'field__hint' }, 'réduit seulement, jamais agrandi');
 
+  const autoInput = h('input', { type: 'checkbox' });
+  autoInput.addEventListener('change', () => set((s) => (s.auto = autoInput.checked)));
+  const autoCheck = h('label', { class: 'check' }, autoInput, h('span', { class: 'check__box' }, icon('check', 12)), h('span', {}, 'Compresser dès le dépôt'));
+
   const goBtn = h('button', { type: 'button', class: 'btn btn--primary media-go' }, icon('film', 16), h('span', {}, 'Compresser'));
   goBtn.addEventListener('click', () => enqueue(videos.filter((v) => v.state === 'ready' || v.state === 'error' || v.state === 'cancelled')));
   const where = h('p', { class: 'note' });
@@ -344,6 +351,7 @@ export async function mountVideos(root: HTMLElement) {
       targetBlock,
       field('Codec', codec.el, codecHint),
       field('Dimensions', sizes.el, sizesHint),
+      autoCheck,
     ),
     goBtn,
     where,
@@ -364,6 +372,7 @@ export async function mountVideos(root: HTMLElement) {
     }
     mode.sync();
     codec.sync();
+    autoInput.checked = settings.auto;
     sizes.sync();
     percentBlock.hidden = settings.mode !== 'percent';
     targetBlock.hidden = settings.mode !== 'target';

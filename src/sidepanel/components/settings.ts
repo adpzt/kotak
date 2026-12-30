@@ -1,6 +1,6 @@
 import { h, icon } from '../dom';
 import { store } from '../store';
-import { FORMATS, FORMAT_ORDER, clamp, qualityOf, type FormatInfo, type OutFormat, type ResizeMode, type Settings } from '../../core/types';
+import { FORMATS, FORMAT_ORDER, clamp, qualityOf, resolveSettings, type FormatInfo, type OutFormat, type ResizeMode, type Settings } from '../../core/types';
 import { outputName } from '../../lib/files';
 
 type Option<T> = { value: T; label: string; title?: string };
@@ -105,11 +105,22 @@ export function mountSettings(root: HTMLElement) {
   const resetBtn = h('button', { type: 'button', class: 'link-btn', title: 'Revenir aux réglages communs', onclick: () => store.resetOverride() }, icon('reset', 13), 'Réinitialiser');
   const scopeRow = h('div', { class: 'scope' }, scope.el, resetBtn);
 
+  // ----- Compresser (même format) ou Convertir -----
+  const action = segmented<'compress' | 'convert'>('Action', [
+    { value: 'compress', label: 'Compresser', title: 'Chaque image garde son format, seul le poids baisse' },
+    { value: 'convert', label: 'Convertir', title: 'Choisir un format de sortie' },
+  ], (v) => update((s) => {
+    s.keepFormat = v === 'compress';
+  }));
+  const actionHint = h('div', { class: 'field__hint' });
+  const actionBlock = field('Action', h('div', { class: 'stack' }, action.el, actionHint));
+
   // ----- Format -----
   const format = formatGrid((v) => update((s) => {
     s.format = v;
   }));
   const formatHint = h('div', { class: 'field__hint fmt-hint' });
+  const formatBlock = field('Format', h('div', { class: 'stack' }, format.el, formatHint));
 
   // ----- Compression -----
   const mode = segmented<'quality' | 'target'>('Mode', [
@@ -246,7 +257,7 @@ export function mountSettings(root: HTMLElement) {
   );
 
   const scopeHost = h('div', {});
-  root.append(scopeHost, field('Format', h('div', { class: 'stack' }, format.el, formatHint)), lossless.el, mode.el, qualityBlock, targetBlock, colorsBlock, resizeBlock, bgBlock, svgBlock, advanced);
+  root.append(scopeHost, actionBlock, formatBlock, lossless.el, mode.el, qualityBlock, targetBlock, colorsBlock, resizeBlock, bgBlock, svgBlock, advanced);
   scopeHost.append(scopeRow);
 
   // ----- Synchronisation UI <- état -----
@@ -260,18 +271,26 @@ export function mountSettings(root: HTMLElement) {
     resetBtn.hidden = !(store.scope === 'item' && sel?.override);
     root.classList.toggle('is-item-scope', store.scope === 'item');
 
+    const keep = s.keepFormat;
+    action.set(keep ? 'compress' : 'convert');
+    actionHint.textContent = keep
+      ? 'Même format, poids réduit : JPG → JPG, PNG → PNG (256 couleurs), WebP → WebP… HEIC, RAW, PSD et TIFF passent en JPG.'
+      : 'Choisis le format de sortie.';
+    formatBlock.hidden = keep;
     format.set(s.format);
     formatHint.textContent = f.hint;
 
-    const isLossless = f.supportsLossless && s.lossless;
-    lossless.el.hidden = !f.supportsLossless;
+    const isLossless = !keep && f.supportsLossless && s.lossless;
+    lossless.el.hidden = keep || !f.supportsLossless;
     lossless.input.checked = s.lossless;
     lossless.label.textContent = s.format === 'pdf' ? 'Sans perte (image PNG dans le PDF)' : 'Sans perte';
 
-    mode.el.hidden = !f.lossy || isLossless;
+    // En mode Compresser, les formats varient d'une image à l'autre : compression toujours réglable.
+    const lossy = keep || f.lossy;
+    mode.el.hidden = !lossy || isLossless;
     mode.set(s.mode);
-    const showQuality = f.lossy && !isLossless && s.mode === 'quality';
-    const showTarget = f.lossy && !isLossless && s.mode === 'target';
+    const showQuality = lossy && !isLossless && s.mode === 'quality';
+    const showTarget = lossy && !isLossless && s.mode === 'target';
     qualityBlock.hidden = !showQuality;
     targetBlock.hidden = !showTarget;
     if (document.activeElement !== slider) slider.value = String(s.compression);
@@ -280,7 +299,7 @@ export function mountSettings(root: HTMLElement) {
     sliderHint.textContent = `qualité ${qualityOf(s)}`;
     if (document.activeElement !== targetInput) targetInput.value = String(s.targetKB);
 
-    colorsBlock.hidden = !f.supportsColors;
+    colorsBlock.hidden = keep || !f.supportsColors;
     const colorOpts = s.format === 'svg' ? SVG_COLORS : s.format === 'gif' ? PNG_COLORS.slice(1) : PNG_COLORS;
     colorsSelect.replaceChildren(...colorOpts.map((o) => h('option', { value: o.value }, o.label)));
     const current = s.format === 'svg' ? s.svgColors : s.colors;
@@ -298,7 +317,7 @@ export function mountSettings(root: HTMLElement) {
     pctChips.hidden = s.resize.mode !== 'percent';
     noUpscale.input.checked = s.resize.noUpscale;
 
-    bgBlock.hidden = f.alpha;
+    bgBlock.hidden = keep || f.alpha;
     bgInput.value = s.background;
     bgHex.textContent = s.background.toUpperCase();
 
@@ -313,7 +332,7 @@ export function mountSettings(root: HTMLElement) {
       height: sample?.result?.height ?? 1080,
       index: sample ? store.items.indexOf(sample) + 1 : 1,
       quality: sample?.result?.quality ?? null,
-      settings: { ...s, compression: clamp(s.compression, 0, 99) },
+      settings: { ...(sample ? store.settingsFor(sample) : resolveSettings(s, 'native', 'image/png')), compression: clamp(s.compression, 0, 99) },
     })}`;
   }
 

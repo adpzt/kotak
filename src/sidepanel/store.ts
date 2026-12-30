@@ -2,7 +2,7 @@ import { WorkerPool } from '../core/pool';
 import { probe, rasterizeSvg } from '../core/source';
 import { normalize } from '../core/normalize';
 import type { SourceKind } from '../core/decoders';
-import { cloneSettings, type Settings } from '../core/types';
+import { cloneSettings, resolveSettings, type Settings } from '../core/types';
 import { saveSettings } from '../lib/storage';
 
 export interface ItemResult {
@@ -77,8 +77,9 @@ class Store {
     return this.items.find((i) => i.id === this.selectedId) ?? null;
   }
 
+  /** Réglages appliqués à l'image (en mode « Compresser », le format est celui de l'original). */
   settingsFor(item: Item): Settings {
-    return item.override ?? this.global;
+    return resolveSettings(item.override ?? this.global, item.kind, item.source.type, item.name);
   }
 
   /** Réglages actuellement affichés / modifiés dans le panneau. */
@@ -306,15 +307,20 @@ class Store {
       if (!this.items.includes(item)) return;
       if (item.version === version) {
         revokeResult(item.result);
-        const url = URL.createObjectURL(res.blob);
+        // Compresser : si l'original (même format, même taille) est déjà plus léger, on le garde.
+        const keepOriginal =
+          settings.keepFormat && item.kind === 'native' && res.width === item.origW && res.height === item.origH &&
+          res.blob.type === item.source.type && res.blob.size >= item.source.size;
+        const blob = keepOriginal ? item.source : res.blob;
+        const url = URL.createObjectURL(blob);
         item.result = {
-          blob: res.blob,
+          blob,
           url,
-          previewUrl: res.preview ? URL.createObjectURL(res.preview) : url,
+          previewUrl: res.preview && !keepOriginal ? URL.createObjectURL(res.preview) : url,
           width: res.width,
           height: res.height,
-          quality: res.quality,
-          targetMet: res.targetMet,
+          quality: keepOriginal ? null : res.quality,
+          targetMet: keepOriginal ? null : res.targetMet,
           version,
         };
       }

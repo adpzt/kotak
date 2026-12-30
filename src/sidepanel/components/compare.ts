@@ -166,7 +166,8 @@ export function mountCompare(root: HTMLElement) {
         ? `${item.origW} × ${item.origH} → ${res.width} × ${res.height}`
         : `${res.width} × ${res.height}`;
     const parts = [FORMATS[s.format].label, dims];
-    if (res.quality !== null) parts.push(`qualité ${res.quality}`);
+    if (res.blob === item.source) parts.push('déjà optimisée : original gardé');
+    else if (res.quality !== null) parts.push(`qualité ${res.quality}`);
     else if (FORMATS[s.format].lossy) parts.push('sans perte');
     if (item.override) parts.push('réglages perso');
     meta.textContent = parts.join(' · ');

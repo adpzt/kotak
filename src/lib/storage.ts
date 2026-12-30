@@ -15,6 +15,7 @@ const preset = (id: string, name: string, patch: Partial<Settings>): Preset => (
 });
 
 export const BUILTIN_PRESETS: Preset[] = [
+  preset('compress', 'Compresser — même format', { keepFormat: true, compression: 20, mode: 'quality' }),
   preset('web-webp', 'Web léger — WebP 80', { format: 'webp', compression: 20, mode: 'quality' }),
   preset('display-150', 'Display ≤ 150 Ko — JPG', { format: 'jpeg', mode: 'target', targetKB: 150 }),
   preset('social-1080', 'Réseaux sociaux — JPG 1080 px', {

@@ -11,6 +11,8 @@ export interface ResizeSettings {
 }
 
 export interface Settings {
+  /** Compresser seulement : chaque image garde son format (JPG reste JPG, PNG reste PNG…). */
+  keepFormat: boolean;
   format: OutFormat;
   /** 0 = qualité max, 100 = compression max. Qualité encodeur = 100 - compression. */
   compression: number;
@@ -72,6 +74,7 @@ export const FORMATS: Record<OutFormat, FormatInfo> = {
 export const FORMAT_ORDER: OutFormat[] = ['jpeg', 'webp', 'avif', 'png', 'gif', 'jxl', 'tiff', 'pdf', 'bmp', 'ico', 'svg', 'qoi'];
 
 export const DEFAULT_SETTINGS: Settings = {
+  keepFormat: false,
   format: 'webp',
   compression: 20,
   mode: 'quality',
@@ -86,6 +89,37 @@ export const DEFAULT_SETTINGS: Settings = {
   filenamePattern: '{nom}',
   pdfDpi: 150,
 };
+
+/** Format de sortie en mode « Compresser » : le même que l'original quand on sait l'écrire. */
+export function compressFormat(kind: string, mime: string, name = ''): OutFormat {
+  if (kind === 'native') {
+    if (!mime) {
+      const ext = /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
+      mime = ({ png: 'image/png', webp: 'image/webp', avif: 'image/avif', gif: 'image/gif', bmp: 'image/bmp', ico: 'image/x-icon' } as Record<string, string>)[ext] ?? 'image/jpeg';
+    }
+    if (mime === 'image/png' || mime === 'image/bmp' || mime === 'image/x-icon' || mime === 'image/vnd.microsoft.icon') return 'png';
+    if (mime === 'image/webp') return 'webp';
+    if (mime === 'image/avif') return 'avif';
+    if (mime === 'image/gif') return 'gif';
+    return 'jpeg';
+  }
+  if (kind === 'svg' || kind === 'qoi' || kind === 'tga') return 'png';
+  if (kind === 'jxl') return 'jxl';
+  if (kind === 'pdf') return 'pdf';
+  // HEIC, RAW, PSD, TIFF : photos, on les rend en JPG.
+  return 'jpeg';
+}
+
+/** Réglages réellement appliqués à une image (mode « Compresser » résolu selon son format d'origine). */
+export function resolveSettings(s: Settings, kind: string, mime: string, name = ''): Settings {
+  if (!s.keepFormat) return s;
+  const r = cloneSettings(s);
+  r.format = compressFormat(kind, mime, name);
+  r.lossless = false;
+  // PNG : réduction à une palette (comme TinyPNG), sinon le poids ne baisse presque pas.
+  if (r.format === 'png' && !r.colors) r.colors = 256;
+  return r;
+}
 
 /** Le mode poids cible n'a de sens que pour les formats avec perte. */
 export function usesTargetSize(s: Settings): boolean {
